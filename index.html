@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Workshop Inventory Viewer</title>
+  <meta name="theme-color" content="#0f766e" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="android-chrome-192x192.png" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Inv Viewer" />
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --primary: #0f766e;        /* teal: deliberately not the collector's blue */
+      --primary-dark: #115e59;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #cbd5e1;
+      --low: #b91c1c;
+      --low-bg: #fee2e2;
+      --warn-bg: #fef9c3;
+      --tap: 56px;               /* minimum touch-target height */
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 18px; line-height: 1.35;
+      background: var(--bg); color: var(--text);
+      -webkit-tap-highlight-color: transparent;
+      display: flex; flex-direction: column;
+    }
+    header {
+      background: var(--primary); color: #fff;
+      padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+    }
+    header h1 { margin: 0; font-size: 21px; }
+    #dataStamp { font-size: 15px; opacity: .92; margin-top: 2px; }
+    main { flex: 1; overflow-y: auto; padding: 12px 12px 24px; }
+    .view { display: none; }
+    .view.active { display: block; }
+
+    /* Bottom tab bar */
+    nav {
+      display: grid; grid-template-columns: repeat(4, 1fr);
+      background: var(--surface); border-top: 1px solid var(--border);
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    nav button {
+      min-height: 64px; border: 0; background: none; font-size: 16px; font-weight: 600;
+      color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    }
+    nav button .ico { font-size: 22px; line-height: 1; }
+    nav button.active { color: var(--primary); box-shadow: inset 0 3px 0 var(--primary); }
+    .badge {
+      display: inline-block; min-width: 22px; padding: 0 6px; border-radius: 11px;
+      background: var(--low); color: #fff; font-size: 13px; line-height: 22px; text-align: center;
+    }
+
+    /* Controls */
+    input[type=search], input[type=url], select {
+      width: 100%; min-height: var(--tap); font-size: 19px; padding: 0 14px;
+      border: 2px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text);
+    }
+    input:focus, select:focus { outline: none; border-color: var(--primary); }
+    .filters { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin: 8px 0; }
+    .filters select { font-size: 16px; padding: 0 8px; }
+    .filters select.set { border-color: var(--primary); background: #ccfbf1; font-weight: 700; } /* a filter is on */
+    .btn {
+      display: block; width: 100%; min-height: var(--tap); margin: 8px 0; padding: 0 16px;
+      font-size: 18px; font-weight: 600; border-radius: 12px; border: 2px solid var(--primary);
+      background: var(--primary); color: #fff;
+    }
+    .btn.secondary { background: var(--surface); color: var(--primary); }
+    .btn:active { filter: brightness(.9); }
+    .count { color: var(--muted); font-size: 15px; margin: 6px 2px; }
+
+    /* Item list */
+    .list { display: flex; flex-direction: column; gap: 8px; }
+    .item {
+      display: flex; align-items: center; gap: 12px; width: 100%; min-height: 72px;
+      padding: 10px 14px; text-align: left; font: inherit; color: inherit;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    }
+    .item.low { border-left: 6px solid var(--low); }
+    .item .main { flex: 1; min-width: 0; }
+    .item .name { font-weight: 700; font-size: 19px; overflow-wrap: anywhere; }
+    .item .meta { color: var(--muted); font-size: 15px; }
+    .item .qty { text-align: right; font-size: 22px; font-weight: 700; min-width: 48px; }
+    .item .qty small { display: block; font-size: 12px; font-weight: 600; color: var(--muted); }
+    .item.low .qty { color: var(--low); }
+    .empty { text-align: center; color: var(--muted); padding: 32px 12px; }
+
+    /* Boxes */
+    .boxes { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+    .box-btn {
+      min-height: 88px; border-radius: 14px; border: 2px solid var(--primary); background: var(--surface);
+      font: inherit; font-size: 22px; font-weight: 700; color: var(--primary);
+    }
+    .box-btn small { display: block; font-size: 14px; color: var(--muted); font-weight: 600; }
+    .box-title { font-size: 22px; margin: 4px 2px 8px; }
+
+    /* Data page */
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+    .card h2 { font-size: 19px; margin: 0 0 6px; }
+    .card p { margin: 6px 0; color: var(--muted); font-size: 16px; }
+    .status { font-size: 16px; padding: 10px 12px; border-radius: 10px; margin-top: 8px; display: none; }
+    .status.show { display: block; }
+    .status.ok { background: #dcfce7; }
+    .status.err { background: var(--low-bg); }
+    .status.info { background: var(--warn-bg); }
+    dl.facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 16px; }
+    dl.facts dt { color: var(--muted); }
+    dl.facts dd { margin: 0; overflow-wrap: anywhere; }
+
+    /* Detail overlay */
+    #detail {
+      position: fixed; inset: 0; background: var(--bg); z-index: 10; display: none;
+      flex-direction: column;
+    }
+    #detail.open { display: flex; }
+    #detail .bar {
+      display: flex; align-items: center; gap: 8px; background: var(--primary); color: #fff;
+      padding: calc(6px + env(safe-area-inset-top)) 8px 6px;
+    }
+    #detail .bar button {
+      min-height: var(--tap); min-width: 96px; font-size: 18px; font-weight: 700;
+      background: rgba(255,255,255,.18); color: #fff; border: 0; border-radius: 12px;
+    }
+    #detail .bar h2 { flex: 1; font-size: 20px; margin: 0; overflow-wrap: anywhere; }
+    #detail .body { flex: 1; overflow-y: auto; padding: 12px 12px calc(24px + env(safe-area-inset-bottom)); }
+    .photo {
+      width: 100%; max-height: 55vh; object-fit: contain; background: #000; border-radius: 12px; display: block;
+    }
+    .nophoto {
+      border: 2px dashed var(--border); border-radius: 12px; padding: 18px; text-align: center; color: var(--muted);
+      font-size: 16px; overflow-wrap: anywhere;
+    }
+    table.fields { width: 100%; border-collapse: collapse; margin-top: 12px; background: var(--surface); border-radius: 12px; overflow: hidden; }
+    table.fields th, table.fields td { padding: 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; font-size: 18px; }
+    table.fields th { width: 38%; color: var(--muted); font-weight: 600; }
+    table.fields td { overflow-wrap: anywhere; }
+    .blank { color: #94a3b8; }
+    .errcell { background: var(--warn-bg); }
+    .lowtag { color: var(--low); font-weight: 700; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Workshop Inventory Viewer</h1>
+    <div id="dataStamp">No data loaded yet</div>
+  </header>
+
+  <main>
+    <!-- All items -->
+    <section id="view-items" class="view active">
+      <input id="search" type="search" placeholder="Search item name…" autocomplete="off" enterkeyhint="search" />
+      <div class="filters">
+        <select id="fBox" aria-label="Box"></select>
+        <select id="fCategory" aria-label="Category"></select>
+        <select id="fFilament" aria-label="Filament type"></select>
+      </div>
+      <div id="itemsCount" class="count"></div>
+      <div id="itemsList" class="list"></div>
+    </section>
+
+    <!-- Boxes -->
+    <section id="view-boxes" class="view">
+      <div id="boxPicker"></div>
+      <div id="boxContents" style="display:none">
+        <button class="btn secondary" id="backToBoxes">← All boxes</button>
+        <div id="boxTitle" class="box-title"></div>
+        <div id="boxList" class="list"></div>
+      </div>
+    </section>
+
+    <!-- Low stock -->
+    <section id="view-low" class="view">
+      <div id="lowCount" class="count"></div>
+      <div id="lowList" class="list"></div>
+    </section>
+
+    <!-- Data -->
+    <section id="view-data" class="view">
+      <div class="card">
+        <h2>Load from OneDrive link</h2>
+        <p>Paste the share link of <b>Iqbal Master Inventry.xlsx</b>. It is saved; next time just tap Refresh.</p>
+        <input id="shareLink" type="url" placeholder="https://…sharepoint.com/…" autocomplete="off" />
+        <button class="btn" id="btnLink">Download from link</button>
+        <div id="linkStatus" class="status"></div>
+      </div>
+
+      <div class="card">
+        <h2>Load from a file</h2>
+        <p>Pick the workbook (.xlsx) or a CSV export of the table, e.g. from the OneDrive folder in the file picker.</p>
+        <button class="btn" id="btnPickFile">Pick workbook</button>
+        <input id="fileInput" type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" hidden />
+        <p>Photos: open the <b>Inventory → Temp</b> folder and select the JPGs (several at once if your picker allows).</p>
+        <button class="btn secondary" id="btnPickPhotos">Pick photos</button>
+        <input id="photoInput" type="file" accept=".jpg,.jpeg,image/jpeg" multiple hidden />
+        <div id="fileStatus" class="status"></div>
+      </div>
+
+      <div class="card">
+        <h2>Stored on this phone</h2>
+        <dl class="facts" id="facts"></dl>
+      </div>
+    </section>
+  </main>
+
+  <nav>
+    <button data-view="items" class="active"><span class="ico">☰</span>Items</button>
+    <button data-view="boxes"><span class="ico">▦</span>Boxes</button>
+    <button data-view="low"><span class="ico">!</span><span>Low <span id="lowBadge"></span></span></button>
+    <button data-view="data"><span class="ico">⟳</span>Data</button>
+  </nav>
+
+  <!-- Item details -->
+  <div id="detail" role="dialog" aria-modal="true">
+    <div class="bar">
+      <button id="detailBack">← Back</button>
+      <h2 id="detailTitle"></h2>
+    </div>
+    <div class="body" id="detailBody"></div>
+  </div>
+
+  <script src="xlsx.mini.min.js"></script>
+  <script src="core.js"></script>
+  <script>
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const C = ViewerCore;
+
+  // ---------- Storage (IndexedDB) ----------
+  // Database name is unique to this app so it can't clash with the collector app,
+  // which keeps its data in localStorage keys like 'workshop_batch_v1'.
+  const DB_NAME = 'inventory-viewer';
+  let dbPromise = null;
+  function db() {
+    if (!dbPromise) {
+      dbPromise = new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          req.result.createObjectStore('kv');      // dataset, share link
+          req.result.createObjectStore('photos');  // key: lower-case file name → Blob
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    return dbPromise;
+  }
+  // Runs one request in a transaction and resolves with its result.
+  async function idb(store, mode, fn) {
+    const d = await db();
+    return new Promise((resolve, reject) => {
+      const tx = d.transaction(store, mode);
+      const req = fn(tx.objectStore(store));
+      tx.oncomplete = () => resolve(req && req.result);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('Storage aborted (phone storage full?)'));
+    });
+  }
+  const kvGet = key => idb('kv', 'readonly', s => s.get(key));
+  const kvSet = (key, val) => idb('kv', 'readwrite', s => s.put(val, key));
+
+  // ---------- State ----------
+  let dataset = null;          // { items, sheetName, errorCells, missingColumns, loadedAt, source, fileModified }
+  let photoKeys = new Set();   // lower-case names of stored photos
+  let currentBox = null;
+  let detailUrl = null;        // object URL of the photo on screen (freed on close)
+
+  const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const items = () => (dataset ? dataset.items : []);
+
+  // ---------- Rendering ----------
+  function itemRow(i) {
+    const low = C.isLowStock(i);
+    const qty = i.qty != null ? i.qty : (i.qtyText || '–');
+    const meta = [i.box ? `Box ${esc(i.box.replace(/^box\s*/i, ''))}` : 'No box', esc(i.category || 'No category')];
+    if (i.filament) meta.push(esc(i.filament));
+    return `<button class="item${low ? ' low' : ''}" data-id="${i.id}">
+      <div class="main">
+        <div class="name">${i.name ? esc(i.name) : '<span class="blank">(no name)</span>'}</div>
+        <div class="meta">${meta.join(' · ')}${i.errors.length ? ' · <b>⚠ error cell</b>' : ''}</div>
+      </div>
+      <div class="qty">${esc(qty)}<small>${low ? 'LOW' : 'qty'}</small></div>
+    </button>`;
+  }
+  function renderList(el, list, emptyText) {
+    el.innerHTML = list.length ? list.map(itemRow).join('') : `<div class="empty">${emptyText}</div>`;
+  }
+
+  function fillSelect(sel, label, values) {
+    const keep = sel.value;
+    // The "all" choice shows just the field name, so it fits a narrow phone screen.
+    sel.innerHTML = `<option value="">${label}</option>` +
+      values.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+    sel.value = values.includes(keep) ? keep : '';
+  }
+
+  function renderItems() {
+    const all = items();
+    ['fBox', 'fCategory', 'fFilament'].forEach(id => $(id).classList.toggle('set', $(id).value !== ''));
+    const list = C.sortItems(C.filterItems(all, {
+      search: $('search').value, box: $('fBox').value, category: $('fCategory').value, filament: $('fFilament').value
+    }));
+    $('itemsCount').textContent = all.length ? `${list.length} of ${all.length} items` : '';
+    renderList($('itemsList'), list, all.length ? 'No items match.' : 'No data yet. Open the <b>Data</b> tab to load the workbook.');
+  }
+
+  function renderBoxes() {
+    const all = items();
+    if (currentBox !== null) {
+      const list = C.sortItems(all.filter(i => i.box === currentBox));
+      $('boxPicker').style.display = 'none';
+      $('boxContents').style.display = '';
+      $('boxTitle').textContent = `${currentBox ? (/^box/i.test(currentBox) ? currentBox : 'Box ' + currentBox) : 'No box'} · ${list.length} item${list.length === 1 ? '' : 's'}`;
+      renderList($('boxList'), list, 'Nothing in this box.');
+      return;
+    }
+    $('boxPicker').style.display = '';
+    $('boxContents').style.display = 'none';
+    if (!all.length) { $('boxPicker').innerHTML = '<div class="empty">No data yet.</div>'; return; }
+    const boxes = C.distinct(all, 'box');
+    const hasBlank = all.some(i => i.box === '');
+    const btn = (value, label) => {
+      const n = all.filter(i => i.box === value).length;
+      return `<button class="box-btn" data-box="${esc(value)}">${esc(label)}<small>${n} item${n === 1 ? '' : 's'}</small></button>`;
+    };
+    $('boxPicker').innerHTML = '<div class="boxes">' +
+      boxes.map(b => btn(b, /^box/i.test(b) ? b : 'Box ' + b)).join('') +
+      (hasBlank ? btn('', 'No box') : '') + '</div>';
+  }
+
+  function renderLow() {
+    const list = C.sortItems(items().filter(C.isLowStock));
+    $('lowCount').textContent = items().length ? `${list.length} item${list.length === 1 ? '' : 's'} at or below Min Alert` : '';
+    renderList($('lowList'), list, items().length ? 'Nothing is low on stock.' : 'No data yet.');
+    $('lowBadge').innerHTML = list.length ? `<span class="badge">${list.length}</span>` : '';
+  }
+
+  function renderFacts() {
+    const f = [];
+    if (dataset) {
+      const withPhoto = dataset.items.filter(i => i.photo);
+      const found = withPhoto.filter(i => photoKeys.has(i.photo.toLowerCase())).length;
+      f.push(['Items', dataset.items.length]);
+      f.push(['Loaded', C.formatTimestamp(dataset.loadedAt)]);
+      f.push(['From', dataset.source]);
+      if (dataset.fileModified) f.push(['File saved', C.formatTimestamp(dataset.fileModified)]);
+      f.push(['Sheet', dataset.sheetName]);
+      f.push(['Photos', `${found} of ${withPhoto.length} items with a photo name have the photo stored`]);
+      if (dataset.errorCells) f.push(['Warning', `${dataset.errorCells} error cell(s) in the workbook (#N/A etc.)`]);
+      if (dataset.missingColumns.length) f.push(['Missing columns', dataset.missingColumns.join(', ')]);
+    } else {
+      f.push(['Items', 'none yet']);
+    }
+    f.push(['Photos stored', photoKeys.size]);
+    $('facts').innerHTML = f.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
+  }
+
+  function renderStamp() {
+    $('dataStamp').textContent = dataset
+      ? `${dataset.items.length} items · data from ${C.formatTimestamp(dataset.fileModified || dataset.loadedAt)}`
+      : 'No data loaded yet: open the Data tab';
+  }
+
+  function renderAll() {
+    const all = items();
+    fillSelect($('fBox'), 'Box', C.distinct(all, 'box'));
+    fillSelect($('fCategory'), 'Category', C.distinct(all, 'category'));
+    fillSelect($('fFilament'), 'Filament', C.distinct(all, 'filament'));
+    renderItems(); renderBoxes(); renderLow(); renderFacts(); renderStamp();
+  }
+
+  // ---------- Item details ----------
+  async function openDetail(id) {
+    const i = items()[id];
+    if (!i) return;
+    $('detailTitle').textContent = i.name || '(no name)';
+    const val = (text, isErr) => text === '' ? '<span class="blank">—</span>'
+      : `${esc(text)}${isErr ? ' <b>(error in workbook)</b>' : ''}`;
+    const dateCell = i.dateIso ? esc(C.formatIso(i.dateIso))
+      : i.dateText ? `${esc(i.dateText)} <span class="blank">(not a recognised date)</span>` : val('');
+    const low = C.isLowStock(i);
+    const rows = [
+      ['Date', dateCell, 'date'],
+      ['Box No', val(i.box, i.errors.includes('box')), 'box'],
+      ['Category', val(i.category, i.errors.includes('category')), 'category'],
+      ['Item Name', val(i.name, i.errors.includes('name')), 'name'],
+      ['Quantity', val(i.qtyText, i.errors.includes('qty')) + (low ? ' <span class="lowtag">LOW</span>' : ''), 'qty'],
+      ['Min Alert', val(i.minText, i.errors.includes('min')), 'min'],
+      ['Filament Type', val(i.filament, i.errors.includes('filament')), 'filament'],
+      ['Color', val(i.color, i.errors.includes('color')), 'color'],
+      ['Notes', val(i.notes, i.errors.includes('notes')), 'notes'],
+      ['Photo File', val(i.photo, i.errors.includes('photo')), 'photo']
+    ];
+    let photoHtml;
+    if (!i.photo) {
+      photoHtml = '<div class="nophoto">No photo for this item.</div>';
+    } else {
+      const rec = await idb('photos', 'readonly', s => s.get(i.photo.toLowerCase())).catch(() => null);
+      if (rec && rec.blob) {
+        detailUrl = URL.createObjectURL(rec.blob);
+        photoHtml = `<img class="photo" src="${detailUrl}" alt="${esc(i.name)}" />`;
+      } else {
+        photoHtml = `<div class="nophoto">Photo not stored on this phone:<br><b>${esc(i.photo)}</b><br>Load it from the Data tab → Pick photos.</div>`;
+      }
+    }
+    $('detailBody').innerHTML = photoHtml +
+      '<table class="fields">' + rows.map(([k, v, key]) =>
+        `<tr${i.errors.includes(key) ? ' class="errcell"' : ''}><th>${k}</th><td>${v}</td></tr>`).join('') +
+      `<tr><th>Workbook row</th><td>${i.row}</td></tr></table>`;
+    $('detail').classList.add('open');
+    history.pushState({ detail: true }, '');   // so the phone's Back button closes the details
+  }
+  function closeDetail() {
+    $('detail').classList.remove('open');
+    if (detailUrl) { URL.revokeObjectURL(detailUrl); detailUrl = null; }
+  }
+  $('detailBack').onclick = () => history.back();
+  window.addEventListener('popstate', () => { if ($('detail').classList.contains('open')) closeDetail(); });
+
+  // Tap on any item row (event delegation: one listener for all lists).
+  document.addEventListener('click', e => {
+    const row = e.target.closest('.item');
+    if (row) openDetail(Number(row.dataset.id));
+    const box = e.target.closest('.box-btn');
+    if (box) { currentBox = box.dataset.box; renderBoxes(); document.querySelector('main').scrollTop = 0; }
+  });
+  $('backToBoxes').onclick = () => { currentBox = null; renderBoxes(); };
+
+  // ---------- Tabs ----------
+  document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('nav button').forEach(x => x.classList.toggle('active', x === b));
+    document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + b.dataset.view));
+    document.querySelector('main').scrollTop = 0;
+  });
+  ['search', 'fBox', 'fCategory', 'fFilament'].forEach(id => $(id).addEventListener('input', renderItems));
+
+  // ---------- Loading data ----------
+  function status(el, kind, html) { el.className = `status show ${kind}`; el.innerHTML = html; }
+
+  // Parses a workbook and, only if that succeeds, replaces the stored data.
+  async function loadBuffer(buffer, source, fileModified) {
+    const parsed = C.parseWorkbook(buffer);
+    const next = { ...parsed, loadedAt: Date.now(), source, fileModified: fileModified || null };
+    await kvSet('dataset', next);
+    dataset = next;
+    renderAll();
+    let msg = `Loaded ${parsed.items.length} items from sheet “${esc(parsed.sheetName)}”.`;
+    if (parsed.errorCells) msg += ` ${parsed.errorCells} error cell(s) shown with ⚠.`;
+    if (parsed.missingColumns.length) msg += ` Missing columns: ${esc(parsed.missingColumns.join(', '))}.`;
+    return msg;
+  }
+
+  // A OneDrive / SharePoint share link opens a web page; adding download=1 asks for the file itself.
+  function toDownloadUrl(link) {
+    const u = new URL(link.trim());
+    if (/(sharepoint\.com|1drv\.ms|onedrive\.live\.com)$/i.test(u.hostname)) u.searchParams.set('download', '1');
+    return u.href;
+  }
+
+  $('btnLink').onclick = async () => {
+    const el = $('linkStatus');
+    const link = $('shareLink').value.trim();
+    if (!link) { status(el, 'err', 'Paste the share link first.'); return; }
+    let url;
+    try { url = toDownloadUrl(link); } catch { status(el, 'err', 'That is not a valid link.'); return; }
+    await kvSet('shareLink', link);
+    if (!navigator.onLine) { status(el, 'err', 'No internet. The data already on the phone is still shown.'); return; }
+    status(el, 'info', 'Downloading…');
+    let res;
+    try {
+      res = await fetch(url, { credentials: 'omit', cache: 'no-store', redirect: 'follow' });
+    } catch {
+      // A blocked cross-site download (CORS) and a dropped connection look the same here.
+      status(el, 'err', 'OneDrive refused the download (or the connection dropped). If this happens every time, OneDrive is blocking this app: use <b>Pick workbook</b> below instead.');
+      return;
+    }
+    if (!res.ok) { status(el, 'err', `OneDrive answered “${res.status}”. The link may need sign-in or have expired. Use <b>Pick workbook</b> below instead.`); return; }
+    const buf = await res.arrayBuffer();
+    const b = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+    if (!(b[0] === 0x50 && b[1] === 0x4B)) {  // .xlsx files are ZIP files, which start with "PK"
+      status(el, 'err', 'The link gave a web page, not the workbook (probably a sign-in page). Use <b>Pick workbook</b> below instead.');
+      return;
+    }
+    const lm = Date.parse(res.headers.get('Last-Modified') || '');
+    try {
+      status(el, 'ok', await loadBuffer(buf, 'OneDrive link', isNaN(lm) ? null : lm));
+    } catch (err) { status(el, 'err', esc(err.message)); }
+  };
+
+  $('btnPickFile').onclick = () => $('fileInput').click();
+  $('fileInput').onchange = async e => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    const el = $('fileStatus');
+    status(el, 'info', 'Reading…');
+    try {
+      status(el, 'ok', await loadBuffer(await file.arrayBuffer(), file.name, file.lastModified));
+    } catch (err) { status(el, 'err', 'Could not read that file: ' + esc(err.message)); }
+  };
+
+  $('btnPickPhotos').onclick = () => $('photoInput').click();
+  $('photoInput').onchange = async e => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    if (!files.length) return;
+    const el = $('fileStatus');
+    status(el, 'info', `Storing ${files.length} photo(s)…`);
+    try {
+      // Read every file first, then store them all in one go.
+      const recs = await Promise.all(files.map(async f => ({ key: f.name.toLowerCase(), blob: new Blob([await f.arrayBuffer()], { type: f.type || 'image/jpeg' }) })));
+      await idb('photos', 'readwrite', s => { recs.forEach(r => s.put({ blob: r.blob }, r.key)); return null; });
+      recs.forEach(r => photoKeys.add(r.key));
+      const names = new Set(items().map(i => i.photo.toLowerCase()).filter(Boolean));
+      const unmatched = recs.filter(r => !names.has(r.key)).length;
+      status(el, 'ok', `Stored ${recs.length} photo(s).` + (unmatched ? ` ${unmatched} don't match any item's Photo File (kept anyway).` : ''));
+      renderFacts();
+    } catch (err) { status(el, 'err', 'Could not store photos: ' + esc(err.message)); }
+  };
+
+  // ---------- Start ----------
+  renderAll();   // draw the empty screens at once; filled in when the stored data has been read
+  (async () => {
+    try {
+      dataset = (await kvGet('dataset')) || null;
+      photoKeys = new Set(await idb('photos', 'readonly', s => s.getAllKeys()));
+      $('shareLink').value = (await kvGet('shareLink')) || '';
+    } catch (err) {
+      $('dataStamp').textContent = 'Storage unavailable: ' + err.message;
+    }
+    renderAll();
+    if (!dataset) document.querySelector('nav button[data-view="data"]').click();
+    // Ask the browser not to clear our data when the phone is short of space (it may say no).
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  })();
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  }
+  </script>
+</body>
+</html>
